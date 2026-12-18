@@ -3,7 +3,7 @@ import os
 import sys
 import time
 
-from . import forecast, geocoding, picker
+from . import air, forecast, geocoding, picker
 from .display import render
 
 
@@ -46,6 +46,10 @@ def parse_args(argv=None):
         help="also show the past N days (1-7, default 3 if no number given)",
     )
     p.add_argument(
+        "-a", "--air", action="store_true",
+        help="also show current air quality (US AQI with -u imperial, European AQI otherwise)",
+    )
+    p.add_argument(
         "-w", "--watch", action="store_true",
         help="keep running and refresh the weather until you press Ctrl+C",
     )
@@ -85,7 +89,8 @@ def resolve_location(place_words):
 
 def build_report(loc, args):
     data = forecast.fetch(loc, args.days, args.units, args.past)
-    return render(loc.name, data, args.units, args.past)
+    air_line = air.summary(loc, args.units) if args.air else None
+    return render(loc.name, data, args.units, args.past, air_line)
 
 
 def clear_screen():

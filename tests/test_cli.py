@@ -125,3 +125,28 @@ def test_plain_city_is_unchanged(monkeypatch):
     ]
     monkeypatch.setattr(geocoding, "search", lambda name, count=20: options)
     assert cli.resolve_location(["London"]).name == "London, United Kingdom"
+
+
+def test_air_flag_defaults_off_and_turns_on():
+    assert cli.parse_args(["London"]).air is False
+    assert cli.parse_args(["London", "--air"]).air is True
+    assert cli.parse_args(["London", "-a"]).air is True
+
+
+def test_build_report_adds_air_line_only_when_asked(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(cli.forecast, "fetch", lambda *a, **k: {"fake": "data"})
+
+    def fake_render(name, data, units, past, air_line=None):
+        seen["air_line"] = air_line
+        return "report"
+
+    monkeypatch.setattr(cli, "render", fake_render)
+    monkeypatch.setattr(cli.air, "summary", lambda loc, units: f"Air: test ({units})")
+    loc = place("X", "", "Y", "YY")
+
+    cli.build_report(loc, cli.parse_args(["X"]))
+    assert seen["air_line"] is None
+
+    cli.build_report(loc, cli.parse_args(["X", "--air", "-u", "imperial"]))
+    assert seen["air_line"] == "Air: test (imperial)"

@@ -10,12 +10,29 @@ CONDITIONS = [
     "Clear sky", "Mainly clear", "Partly cloudy", "Overcast",
     "Fog", "Freezing fog",
     "Light drizzle", "Drizzle", "Heavy drizzle",
+    "Freezing drizzle", "Heavy freezing drizzle",
     "Light rain", "Rain", "Heavy rain",
-    "Light snow", "Snow", "Heavy snow",
+    "Freezing rain", "Heavy freezing rain",
+    "Light snow", "Snow", "Heavy snow", "Snow grains",
     "Light showers", "Showers", "Heavy showers",
+    "Light snow showers", "Heavy snow showers",
     "Thunderstorm, heavy hail", "Thunderstorm, hail", "Thunderstorm",
+    "Heavy thunderstorm",
     "Unknown",
 ]
+
+AQI_COLOURS = {
+    "Good": "32",
+    "Fair": "92",
+    "Moderate": "33",
+    "Poor": "91",
+    "Unhealthy for sensitive groups": "91",
+    "Very poor": "31",
+    "Unhealthy": "31",
+    "Very unhealthy": "35",
+    "Extremely poor": "35",
+    "Hazardous": "95",
+}
 
 
 def paint(text, code):
@@ -81,6 +98,10 @@ PATTERN = re.compile(
     r"|(?P<amt>rain (?P<a>\d+(?:\.\d+)?) (?P<au>mm|in))"
     r"|(?P<date>\d{4}-\d{2}-\d{2})"
     r"|(?P<wind>\d+ (?:km/h|mph))"
+    r"|(?P<sun>sun (?:\d{2}:\d{2}–\d{2}:\d{2}|n/a))"
+    r"|(?P<aqi>(?P<band>Extremely poor|Very poor|Very unhealthy|"
+    r"Unhealthy for sensitive groups|Unhealthy|Hazardous|Moderate|Good|Fair|Poor)"
+    r" \((?:European|US) AQI \d+\))"
     r"|(?P<cond>" + _conds + r")"
 )
 
@@ -102,6 +123,10 @@ def _sub(m):
         return paint(m.group("date"), "2")
     if m.group("wind"):
         return paint(m.group("wind"), "35")
+    if m.group("sun"):
+        return paint(m.group("sun"), "33")
+    if m.group("aqi"):
+        return paint(m.group("aqi"), AQI_COLOURS[m.group("band")])
     return paint(m.group("cond"), cond_code(m.group("cond")))
 
 

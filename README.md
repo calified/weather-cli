@@ -14,7 +14,8 @@ Built with Python's standard library only. Weather data comes from [Open-Meteo](
 
 - Detects your location from your IP address, or pass any city name
 - "Did you mean?" prompt when a name matches several places (Springfield, Paris, ...) or is misspelled
-- Current conditions plus a 1 to 7 day forecast
+- Current conditions plus a 1 to 7 day forecast, with sunrise and sunset times for each day
+- Optional air quality line (`--air`) with the AQI band and PM2.5, handy on smoky days
 - `--watch` mode that refreshes automatically, and keeps showing the last forecast if you go offline
 - Optional look back at the past 1 to 7 days, clearly labelled as past data
 - Metric (°C, km/h, mm) or imperial (°F, mph, in) units
@@ -98,6 +99,7 @@ weather Manchester          # a specific city
 weather New York            # multi-word cities work without quotes
 weather Paris, Texas        # add a region or country after a comma
 weather Manchester -p       # forecast plus the past 3 days
+weather Manchester --air    # add current air quality
 weather London --watch      # keep refreshing until you press Ctrl+C
 ```
 
@@ -108,6 +110,7 @@ weather London --watch      # keep refreshing until you press Ctrl+C
 | `-d`, `--days` | Number of forecast days | 1 to 7 (default 3) |
 | `-u`, `--units` | Unit system | `metric` or `imperial` (default `metric`) |
 | `-p`, `--past [N]` | Also show the past N days | 1 to 7 (3 if no number is given) |
+| `-a`, `--air` | Also show current air quality | US AQI with `-u imperial`, European AQI otherwise |
 | `-w`, `--watch` | Refresh the weather until you press Ctrl+C | |
 | `-e`, `--every MIN` | Minutes between refreshes (needs `--watch`) | 1 to 1440 (default 15) |
 | `-h`, `--help` | Show help | |
@@ -123,6 +126,9 @@ weather -p                        # past 3 days plus forecast
 weather -p 7                      # past week plus forecast
 weather London -p 2 -d 1          # past 2 days, then today only
 weather London -w -e 5            # refresh every 5 minutes
+weather London -a                 # forecast plus current air quality
+weather London -a -u imperial     # air quality on the US scale
+weather London -a -w              # air quality refreshes along with the weather
 ```
 
 ### Ambiguous and misspelled places
@@ -158,17 +164,56 @@ Updated 14:32:07, refreshing every 15 min. Ctrl+C to quit.
 - It needs an interactive terminal and will not run when the output is piped.
 - Flags still combine: `weather London --watch -p 2 -u imperial`.
 
+### Sunrise and sunset
+
+Every row of the table ends with that day's sunrise and sunset, in the local time of the place shown:
+
+```
+2026-11-14  Overcast            4–10°C  rain 20%  sun 07:14–16:22
+```
+
+- Past days show their sun times too.
+- In places with polar day or night there may be no sunrise or sunset, and the row shows `sun n/a`.
+- Open-Meteo applies a single clock offset to a whole response, so on the days around a clock change the times after the change can be an hour off.
+
+### Air quality
+
+Add `-a` (or `--air`) to show the current air quality under the "Now" line:
+
+```
+Manchester, England, United Kingdom
+Now: Overcast, 9°C (feels 6°C), wind 14 km/h
+Air: Fair (European AQI 34), PM2.5 9 ug/m3
+```
+
+- **The scale follows your units.** Metric shows the European AQI, imperial (`-u imperial`) shows the US AQI. The word is the band, the number is the index, and PM2.5 is the fine-particle concentration, which is the figure that rises on smoky days.
+- **The colour follows the band:** green for good, through yellow and red, to purple for the worst.
+- **It is modelled data, not a reading from a nearby station.** It comes from air-quality models with grid cells of about 11 km in Europe and about 45 km elsewhere, so it will not see a street-level pollution source. Use it as a general guide, and check your local air-quality service for health decisions.
+- **It costs one extra request.** If that request fails, the rest of the forecast still shows, with `Air: unavailable right now`.
+- Pollen is not included.
+
+The bands, from the [Open-Meteo documentation](https://open-meteo.com/en/docs/air-quality-api):
+
+| Band | European AQI | | Band | US AQI |
+|---|---|---|---|---|
+| Good | 0 to 20 | | Good | 0 to 50 |
+| Fair | 21 to 40 | | Moderate | 51 to 100 |
+| Moderate | 41 to 60 | | Unhealthy for sensitive groups | 101 to 150 |
+| Poor | 61 to 80 | | Unhealthy | 151 to 200 |
+| Very poor | 81 to 100 | | Very unhealthy | 201 to 300 |
+| Extremely poor | over 100 | | Hazardous | over 300 |
+
 ### Past days
 
 With `-p`, the output is split into two labelled sections:
 
 ```
 Past 3 days (recorded, not forecast)
-2026-11-11  Rain               5–9°C  rain 3.2 mm
+2026-11-11  Rain                5–9°C   rain 3.2 mm  sun 07:09–16:28
 ...
 
 Forecast
-2026-11-14  Overcast           4–10°C  rain 20%
+2026-11-14  Overcast            4–10°C  rain 20%     sun 07:14–16:22
 ...
 ```
 
@@ -239,6 +284,7 @@ weather-cli/
 │       ├── __main__.py
 │       ├── cli.py          # argument parsing, watch loop, ties everything together
 │       ├── colours.py      # colours the output (the installed entry point)
+│       ├── air.py          # current air quality (second Open-Meteo request, used by --air)
 │       ├── geocoding.py    # place name / IP -> coordinates, ranks ambiguous matches
 │       ├── picker.py       # the "Did you mean?" prompt
 │       ├── forecast.py     # coordinates -> weather data (past + forecast)
@@ -246,8 +292,10 @@ weather-cli/
 │       ├── codes.py        # weather code -> description
 │       └── http.py         # shared JSON fetch helper
 └── tests/
+    ├── test_air.py
     ├── test_cli.py
     ├── test_codes.py
+    ├── test_colours.py
     ├── test_display.py
     ├── test_geocoding.py
     └── test_picker.py
@@ -257,9 +305,10 @@ weather-cli/
 
 1. `colours.py` is the entry point (`weather = "weather_cli.colours:main"` in `pyproject.toml`). It runs `cli.main()` and hands it a function that colours each screen of text before printing it. On Windows it first enables ANSI colour support in the console.
 2. `cli.py` parses arguments and asks `geocoding.py` for matching places. If the match is ambiguous and a person is at the keyboard, `picker.py` asks which one they meant. Prompts go to stderr, so they never mix into piped output.
-3. `forecast.py` fetches the weather from Open-Meteo in a single request. When `-p` is used, it adds Open-Meteo's `past_days` parameter, so the past days come back at the start of the same daily data.
-4. `display.py` formats the result as plain text, splitting the past days from the forecast.
-5. With `--watch`, `cli.py` repeats steps 3 and 4 on a timer, clearing the screen each time.
+3. `forecast.py` fetches the weather from Open-Meteo in a single request, including each day's sunrise and sunset. When `-p` is used, it adds Open-Meteo's `past_days` parameter, so the past days come back at the start of the same daily data.
+4. With `--air`, `air.py` makes a second request to Open-Meteo's air-quality service and turns the result into one line. If that request fails, the line says so and nothing else is affected.
+5. `display.py` formats the result as plain text, with aligned columns, splitting the past days from the forecast.
+6. With `--watch`, `cli.py` repeats steps 3 to 5 on a timer, clearing the screen each time.
 
 ## Updating and uninstalling
 
@@ -295,6 +344,10 @@ For an editable install, do not move or delete the project folder, since the ins
 | `--watch needs an interactive terminal` | Run it directly in a terminal, not through a pipe or redirect |
 | `Update failed ... Showing older data` | The refresh could not reach Open-Meteo. The old forecast is kept and it retries automatically |
 | `rain n/a` on a day | Open-Meteo had no rain figure for that day |
+| `sun n/a` on a day | No sunrise or sunset that day, which happens near the poles |
+| `Air: unavailable right now` | The air-quality request failed (offline, or the service is busy). The forecast above it is still valid. Try again in a moment |
+| `Air: no data for this location` | The air-quality models have no value for that spot, for example a remote ocean point |
+| Air quality looks different from a local website | This is modelled data on a coarse grid, not a station reading. Local monitoring sites will differ |
 
 ## Running tests
 
@@ -308,4 +361,5 @@ pytest
 ## Credits
 
 - Weather and geocoding: [Open-Meteo](https://open-meteo.com)
+- Air quality: [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api), using data from the Copernicus Atmosphere Monitoring Service (CAMS): the CAMS European air quality forecasts (ENSEMBLE) and the CAMS global atmospheric composition forecasts
 - IP-based location: [ipinfo.io](https://ipinfo.io)

@@ -11,7 +11,7 @@ def fetch(loc: Location, days: int = 3, units: str = "metric", past: int = 0) ->
         "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
         "daily": (
             "weather_code,temperature_2m_max,temperature_2m_min,"
-            "precipitation_probability_max,precipitation_sum"
+            "precipitation_probability_max,precipitation_sum,sunrise,sunset"
         ),
         "timezone": "auto",
         "forecast_days": days,
