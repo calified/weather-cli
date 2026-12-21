@@ -96,7 +96,9 @@ PATTERN = re.compile(
     r"|(?P<temp>(?P<t>-?\d+)°(?P<tu>[CF]))"
     r"|(?P<rain>rain (?P<p>\d+)%)"
     r"|(?P<amt>rain (?P<a>\d+(?:\.\d+)?) (?P<au>mm|in))"
+    r"|(?P<mm>\d+\.\d+ (?:mm|in)\b)"
     r"|(?P<date>\d{4}-\d{2}-\d{2})"
+    r"|(?P<clock>^\d{2}:\d{2}(?: [A-Z]{2,5})?)"
     r"|(?P<wind>\d+ (?:km/h|mph))"
     r"|(?P<sun>sun (?:\d{2}:\d{2}–\d{2}:\d{2}|n/a))"
     r"|(?P<aqi>(?P<band>Extremely poor|Very poor|Very unhealthy|"
@@ -104,6 +106,8 @@ PATTERN = re.compile(
     r" \((?:European|US) AQI \d+\))"
     r"|(?P<cond>" + _conds + r")"
 )
+
+DAY_HEADING = re.compile(r"^[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+$")
 
 
 def _sub(m):
@@ -119,6 +123,11 @@ def _sub(m):
         return paint(m.group("rain"), rain_code(int(m.group("p"))))
     if m.group("amt"):
         return paint(m.group("amt"), amount_code(float(m.group("a")), m.group("au")))
+    if m.group("mm"):
+        number, unit = m.group("mm").split()
+        return paint(m.group("mm"), amount_code(float(number), unit))
+    if m.group("clock"):
+        return paint(m.group("clock"), "2")
     if m.group("date"):
         return paint(m.group("date"), "2")
     if m.group("wind"):
@@ -143,6 +152,8 @@ def colourise(text):
             lines[i] = paint(line, "1;33")
         elif line == "Forecast":
             lines[i] = paint(line, "1;92")
+        elif DAY_HEADING.match(line):
+            lines[i] = paint(line, "1;33")
         elif line.startswith("Update failed"):
             lines[i] = paint(line, "31")
         elif line.startswith("Updated "):

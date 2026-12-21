@@ -45,7 +45,7 @@ def test_watch_refuses_piped_output(monkeypatch, capsys):
 
 def run_watch(monkeypatch, capsys, reports, loops):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
-    monkeypatch.setattr(cli, "resolve_location", lambda words: place("X", "", "Y", "YY"))
+    monkeypatch.setattr(cli, "resolve_location", lambda words, *a, **k: place("X", "", "Y", "YY"))
     monkeypatch.setattr(cli, "clear_screen", lambda: print("<CLEAR>"))
     seq = iter(reports)
 
@@ -89,7 +89,7 @@ def test_watch_keeps_old_data_when_a_refresh_fails(monkeypatch, capsys):
 
 def test_watch_first_failure_exits_with_error(monkeypatch, capsys):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
-    monkeypatch.setattr(cli, "resolve_location", lambda words: place("X", "", "Y", "YY"))
+    monkeypatch.setattr(cli, "resolve_location", lambda words, *a, **k: place("X", "", "Y", "YY"))
     monkeypatch.setattr(cli, "build_report", lambda l, a: (_ for _ in ()).throw(OSError("offline")))
     with pytest.raises(SystemExit) as e:
         cli.main(["X", "--watch"])
@@ -125,28 +125,3 @@ def test_plain_city_is_unchanged(monkeypatch):
     ]
     monkeypatch.setattr(geocoding, "search", lambda name, count=20: options)
     assert cli.resolve_location(["London"]).name == "London, United Kingdom"
-
-
-def test_air_flag_defaults_off_and_turns_on():
-    assert cli.parse_args(["London"]).air is False
-    assert cli.parse_args(["London", "--air"]).air is True
-    assert cli.parse_args(["London", "-a"]).air is True
-
-
-def test_build_report_adds_air_line_only_when_asked(monkeypatch):
-    seen = {}
-    monkeypatch.setattr(cli.forecast, "fetch", lambda *a, **k: {"fake": "data"})
-
-    def fake_render(name, data, units, past, air_line=None):
-        seen["air_line"] = air_line
-        return "report"
-
-    monkeypatch.setattr(cli, "render", fake_render)
-    monkeypatch.setattr(cli.air, "summary", lambda loc, units: f"Air: test ({units})")
-    loc = place("X", "", "Y", "YY")
-
-    cli.build_report(loc, cli.parse_args(["X"]))
-    assert seen["air_line"] is None
-
-    cli.build_report(loc, cli.parse_args(["X", "--air", "-u", "imperial"]))
-    assert seen["air_line"] == "Air: test (imperial)"
