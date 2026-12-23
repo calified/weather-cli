@@ -39,7 +39,7 @@ def _save(rest, args, resolve):
     except ValueError as e:
         _fail(str(e))
     existed = alias in places.load()
-    places.save(alias, label)
+    places.save(alias, label, loc)
     verb = "Updated" if existed else "Saved"
     print(f"{verb}." if args.privacy else f"{verb} @{alias}.")
 

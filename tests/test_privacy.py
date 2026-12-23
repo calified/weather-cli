@@ -6,7 +6,7 @@ import pytest
 from weather_cli import cli, config, forecast, geocoding, hourly, places, store
 from weather_cli.geocoding import Location
 
-SECRETS = ["Quillfeather", "Zephyrshire", "Zephyria", "12.3456", "65.4321", "myhideout"]
+SECRETS = ["Quillfeather", "Zephyrshire", "Zephyria", "12.3456", "65.4321", "12.35", "65.43", "myhideout"]
 
 PLACE = Location(
     lat=12.3456, lon=65.4321, name="Quillfeather, Zephyria",
@@ -89,10 +89,54 @@ def test_hourly_report_hides_the_location(world, capsys):
     assert_no_location(text)
 
 
-def test_detected_location_is_hidden_too(world, capsys):
+def test_detected_location_is_hidden_too(monkeypatch, capsys):
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    text = everything(["--privacy"], capsys)
+    assert "privacy mode is on" in text
+    assert "not looked up from your IP address" in text
+    assert_no_location(text)
+
+
+def test_privacy_no_place_no_default_does_not_call_from_ip_and_explains(monkeypatch, capsys):
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    text = everything(["--privacy"], capsys)
+    assert "privacy mode is on" in text
+    assert "not looked up from your IP address" in text
+    assert "weather London" in text
+    assert "weather config set default_location @home" in text
+    assert_no_location(text)
+
+
+def test_privacy_with_default_location_never_calls_from_ip(monkeypatch, capsys):
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    places.save("home", "Quillfeather, Zephyrshire", PLACE)
+    config.set_value("default_location", "@home")
+    monkeypatch.setattr(forecast, "fetch", lambda *a, **k: DAILY)
+    monkeypatch.setattr(geocoding, "search", lambda *a, **k: pytest.fail("search called"))
+    monkeypatch.setattr(geocoding, "find", lambda *a, **k: pytest.fail("find called"))
     text = everything(["--privacy"], capsys)
     assert "Private Location" in text
     assert_no_location(text)
+
+
+def test_privacy_with_place_never_calls_from_ip(world, capsys):
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    try:
+        text = everything(["Quillfeather", "--privacy"], capsys)
+    finally:
+        monkeypatch.undo()
+    assert "Private Location" in text
+    assert_no_location(text)
+
+
+def test_privacy_off_still_uses_from_ip(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(geocoding, "from_ip", lambda: seen.append(True) or PLACE)
+    monkeypatch.setattr(forecast, "fetch", lambda *a, **k: DAILY)
+    text = everything([], capsys)
+    assert seen == [True]
+    assert "Quillfeather, Zephyria" in text
 
 
 def test_the_real_location_is_still_used_for_the_request(world, capsys):
@@ -152,8 +196,8 @@ def test_unknown_alias_does_not_echo_the_alias(world, capsys):
 
 
 def test_locations_listing_is_hidden_in_privacy_mode(world, capsys):
-    places.save("myhideout", "Quillfeather, Zephyrshire")
-    places.save("other", "Quillfeather, Zephyrshire")
+    places.save("myhideout", "Quillfeather, Zephyrshire", PLACE)
+    places.save("other", "Quillfeather, Zephyrshire", PLACE)
     text = everything(["locations", "--privacy"], capsys)
     assert "2 saved location(s)" in text
     assert_no_location(text)

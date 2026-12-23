@@ -74,7 +74,8 @@ def test_save_list_remove_roundtrip(world, capsys):
 def test_the_file_holds_only_names_not_coordinates_or_ips(world):
     run(["save", "Quillfeather", "--name", "home"])
     text = (store.directory() / "locations.ini").read_text(encoding="utf-8")
-    assert text.strip() == "[locations]\nhome = Quillfeather, Zephyrshire"
+    assert "[locations]" in text and "home = Quillfeather, Zephyrshire" in text
+    assert "[coordinates]" in text and "home = 12.35,65.43" in text
     assert "12.3456" not in text and "65.4321" not in text
 
 
@@ -99,8 +100,8 @@ def test_weather_at_alias_uses_the_real_location(world, capsys):
     run(["save", "Quillfeather", "--name", "home"])
     capsys.readouterr()
     assert run(["@home"]) is None
-    assert world[-1].lat == 12.3456 and world[-1].lon == 65.4321
-    assert "Quillfeather, Zephyrshire, Zephyria" in capsys.readouterr().out
+    assert world[-1].lat == 12.35 and world[-1].lon == 65.43
+    assert "Quillfeather, Zephyrshire" in capsys.readouterr().out
 
 
 def test_alias_works_with_other_flags_and_any_case(world):
@@ -114,6 +115,98 @@ def test_alias_as_default_location(world, capsys):
     capsys.readouterr()
     assert run([]) is None
     assert "Quillfeather" in capsys.readouterr().out
+
+
+def test_alias_with_coordinates_makes_no_geocoding_calls(monkeypatch):
+    monkeypatch.setattr(geocoding, "search", lambda *a, **k: pytest.fail("search called"))
+    monkeypatch.setattr(geocoding, "find", lambda *a, **k: pytest.fail("find called"))
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    monkeypatch.setattr(cli.picker, "can_ask", lambda: False)
+    seen = []
+    monkeypatch.setattr(forecast, "fetch", lambda loc, *a, **k: seen.append(loc) or DAILY)
+    places.save("home", "Quillfeather, Zephyrshire", PLACE)
+    assert run(["@home"]) is None
+    assert seen[-1].lat == 12.35 and seen[-1].lon == 65.43
+    assert seen[-1].name == "Quillfeather, Zephyrshire"
+    assert seen[-1].city == "Quillfeather" and seen[-1].region == "Zephyrshire"
+
+
+def test_default_location_alias_with_coordinates_makes_no_geocoding_calls(monkeypatch):
+    monkeypatch.setattr(geocoding, "search", lambda *a, **k: pytest.fail("search called"))
+    monkeypatch.setattr(geocoding, "find", lambda *a, **k: pytest.fail("find called"))
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    monkeypatch.setattr(cli.picker, "can_ask", lambda: False)
+    seen = []
+    monkeypatch.setattr(forecast, "fetch", lambda loc, *a, **k: seen.append(loc) or DAILY)
+    places.save("home", "Quillfeather, Zephyrshire", PLACE)
+    assert run(["config", "set", "default_location", "@home"]) is None
+    assert run([]) is None
+    assert seen[-1].lat == 12.35 and seen[-1].lon == 65.43
+
+
+def test_old_entry_without_coordinates_falls_back_to_lookup(monkeypatch):
+    calls = []
+    monkeypatch.setattr(geocoding, "search", lambda name, count=20: calls.append(name) or [PLACE])
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    monkeypatch.setattr(cli.picker, "can_ask", lambda: False)
+    seen = []
+    monkeypatch.setattr(forecast, "fetch", lambda loc, *a, **k: seen.append(loc) or DAILY)
+    parser = store.read("locations.ini")
+    parser.add_section("locations")
+    parser.set("locations", "home", "Quillfeather, Zephyrshire")
+    store.write("locations.ini", parser)
+    assert run(["@home"]) is None
+    assert calls == ["Quillfeather"]
+    assert seen[-1].lat == 12.3456
+
+
+def test_invalid_coordinates_fall_back_to_lookup(monkeypatch):
+    calls = []
+    monkeypatch.setattr(geocoding, "search", lambda name, count=20: calls.append(name) or [PLACE])
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    monkeypatch.setattr(cli.picker, "can_ask", lambda: False)
+    seen = []
+    monkeypatch.setattr(forecast, "fetch", lambda loc, *a, **k: seen.append(loc) or DAILY)
+    parser = store.read("locations.ini")
+    parser.add_section("locations")
+    parser.set("locations", "home", "Quillfeather, Zephyrshire")
+    parser.add_section("coordinates")
+    parser.set("coordinates", "home", "nope")
+    store.write("locations.ini", parser)
+    assert run(["@home"]) is None
+    assert calls == ["Quillfeather"]
+
+    parser.set("coordinates", "home", "91,0")
+    store.write("locations.ini", parser)
+    calls.clear()
+    assert run(["@home"]) is None
+    assert calls == ["Quillfeather"]
+
+
+def test_remove_and_resave_update_both_sections(world):
+    run(["save", "Quillfeather", "--name", "home"])
+    other = Location(1.23, 4.56, "Elsewhere, Zephyria", city="Elsewhere", region="Zephyrshire",
+                     country="Zephyria", country_code="ZP", population=1)
+    places.save("home", places.label_for(other), other)
+    text = (store.directory() / "locations.ini").read_text(encoding="utf-8")
+    assert "home = Elsewhere, Zephyrshire" in text
+    assert "home = 1.23,4.56" in text
+    run(["remove", "home"])
+    text = (store.directory() / "locations.ini").read_text(encoding="utf-8")
+    assert "home" not in text
+
+
+def test_save_from_alias_copies_coordinates(monkeypatch):
+    monkeypatch.setattr(geocoding, "search", lambda *a, **k: pytest.fail("search called"))
+    monkeypatch.setattr(geocoding, "find", lambda *a, **k: pytest.fail("find called"))
+    monkeypatch.setattr(geocoding, "from_ip", lambda: pytest.fail("from_ip called"))
+    monkeypatch.setattr(cli.picker, "can_ask", lambda: False)
+    monkeypatch.setattr(forecast, "fetch", lambda *a, **k: DAILY)
+    places.save("home", "Quillfeather, Zephyrshire", PLACE)
+    assert run(["save", "@home", "--name", "copy"]) is None
+    text = (store.directory() / "locations.ini").read_text(encoding="utf-8")
+    assert "copy = Quillfeather, Zephyrshire" in text
+    assert "copy = 12.35,65.43" in text
 
 
 def test_unknown_alias_and_remove_errors(world):

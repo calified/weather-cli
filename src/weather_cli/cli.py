@@ -104,11 +104,29 @@ def parse_args(argv=None, settings=None):
     return args
 
 
+def _location_from_saved(label, point):
+    lat, lon = point
+    parts = [part.strip() for part in label.split(",", 1)]
+    city = parts[0]
+    region = parts[1] if len(parts) > 1 else ""
+    return geocoding.Location(
+        lat=lat,
+        lon=lon,
+        name=label,
+        city=city,
+        region=region,
+        country=region,
+    )
+
+
 def resolve_location(place_words, settings=None, private=False):
     settings = settings or config.DEFAULTS
     words = list(place_words)
     if not words:
         if not settings["default_location"]:
+            if private:
+                sys.exit("Error: privacy mode is on, so your location is not looked up from your IP address. "
+                         "Pass a city (weather London) or set a default with: weather config set default_location @home")
             return geocoding.from_ip()
         words = [settings["default_location"]]
 
@@ -121,7 +139,10 @@ def resolve_location(place_words, settings=None, private=False):
                          "Run 'weather locations --no-privacy' to see yours.")
             sys.exit(f"Error: no saved location named '{places.normalise(text)}'. "
                      "Run 'weather locations' to see yours.")
-        text = saved
+        label, point = saved
+        if point is not None:
+            return _location_from_saved(label, point)
+        text = label
 
     options, exact, needs_choice = geocoding.find(text)
     if not needs_choice:

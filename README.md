@@ -113,6 +113,7 @@ weather London --watch      # keep refreshing until you press Ctrl+C
 | `-a`, `--air` | Also show current air quality | US AQI with `-u imperial`, European AQI otherwise |
 | `-w`, `--watch` | Refresh the weather until you press Ctrl+C | |
 | `-e`, `--every MIN` | Minutes between refreshes (needs `--watch`) | 1 to 1440 (default 15) |
+| `--privacy` / `--no-privacy` | Hide location names in output for this run | on/off (default off) |
 | `-h`, `--help` | Show help | |
 
 ### Examples
@@ -160,7 +161,7 @@ Updated 14:32:07, refreshing every 15 min. Ctrl+C to quit.
 
 - Open-Meteo refreshes its current conditions roughly every 15 minutes, so shorter intervals mostly re-fetch the same numbers. Please keep the interval reasonable, since the API is free.
 - If a refresh fails (for example your Wi-Fi drops), the last forecast stays on screen with a red warning, and it retries on schedule.
-- Your location is looked up once at the start, and so is any "Did you mean?" choice.
+- Your location is looked up once at the start, and so is any "Did you mean?" choice. For a saved location with stored coordinates, the saved coordinates are used without a geocoding lookup.
 - It needs an interactive terminal and will not run when the output is piped.
 - Flags still combine: `weather London --watch -p 2 -u imperial`.
 
@@ -267,6 +268,27 @@ function wt { weather -d 1 @args }
 function wp { weather -p @args }
 function ww { weather --watch @args }
 ```
+
+## Saved locations
+
+```bash
+weather save Manchester --name home   # save a location as @home
+weather locations                     # list saved locations
+weather remove home                   # remove a saved location
+weather @home                         # use a saved location
+```
+
+Saved locations store the display name and coordinates rounded to about 1 km (2 decimal places). Coordinates are stored so `weather @home` can fetch weather without looking the place up again. Old saved entries that only contain a name still work and are resolved through geocoding when used.
+
+You can also use a saved location as your default: `weather config set default_location @home` (clear it with `weather config set default_location none`).
+
+## Privacy mode
+
+Use `--privacy` to hide location names in output (or `weather config set privacy true` to make it the default; `--no-privacy` turns it off for a run).
+
+When privacy mode is on and no place is given and no default location is set, weather-cli does not look up your location from your IP address. Pass a city (`weather London`) or set a default location (`weather config set default_location @home`).
+
+Privacy mode is not anonymity: Open-Meteo still sees your IP address, and it still receives the coordinates used for the weather request. When you ask for a named place, that place name is also sent to the geocoding service to look it up.
 
 ## Project structure
 
